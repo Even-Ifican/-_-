@@ -1,0 +1,7 @@
+application = "WebServer"
+host = "127.0.0.1"
+port = 808.0
+
+[limits]
+workers = 4.0
+timeout = 30.0

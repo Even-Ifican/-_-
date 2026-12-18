@@ -1,0 +1,13 @@
+def base := 10.0
+
+--[[ Конфигурация веб-сервера ]]
+
+table(
+    application => 'WebServer',
+    host => '127.0.0.1',
+    port => ${base * 80.8},
+    limits => table(
+        workers => 4.0,
+        timeout => 30.0
+    )
+)

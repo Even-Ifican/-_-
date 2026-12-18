@@ -1,11 +1,12 @@
-"""Транслятор учебного конфигурационного языка, вариант 14."""
 import argparse
+import ast
 import json
 import math
 import sys
 from pathlib import Path
 
 from lark import Lark, Transformer, UnexpectedInput
+from lark.exceptions import VisitError
 
 
 GRAMMAR = r'''
@@ -51,7 +52,7 @@ STRING: /'([^'\\]|\\.)*'/
 
 COMMENT: /--\[\[[\s\S]*?\]\]/
 
-%ignore COMMENT
+%ignore /--\[\[[\s\S]*?\]\]/
 %ignore /\s+/
 '''
 
@@ -75,7 +76,9 @@ class ExpressionEvaluator(Transformer):
         value = self.constants[name]
 
         if not isinstance(value, (int, float)):
-            raise ValueError(f"Константа {name} не является числом")
+            raise ValueError(
+                f"Константа {name} не является числом"
+            )
 
         return value
 
@@ -101,12 +104,16 @@ class ExpressionEvaluator(Transformer):
 
     def sqrt(self, items):
         if items[0] < 0:
-            raise ValueError("Корень из отрицательного числа")
+            raise ValueError(
+                "Корень из отрицательного числа"
+            )
         return math.sqrt(items[0])
 
     def mod(self, items):
         if items[1] == 0:
-            raise ValueError("Остаток от деления на ноль")
+            raise ValueError(
+                "Остаток от деления на ноль"
+            )
         return items[0] % items[1]
 
 
@@ -119,14 +126,15 @@ class ValueBuilder(Transformer):
 
     def signed_number(self, items):
         number = float(items[-1])
+
         if items and str(items[0]) == "-":
             return -number
+
         return number
 
     def string(self, items):
         raw = str(items[0])
-        content = raw[1:-1]
-        return json.loads('"' + content.replace('"', '\\"') + '"')
+        return ast.literal_eval(raw)
 
     def pair(self, items):
         return str(items[0]), items[1]
@@ -136,21 +144,29 @@ class ValueBuilder(Transformer):
 
         for key, value in items:
             if key in result:
-                raise ValueError(f"Повторяющийся ключ: {key}")
+                raise ValueError(
+                    f"Повторяющийся ключ: {key}"
+                )
+
             result[key] = value
 
         return result
 
     def expression(self, items):
         tree = items[0]
-        return ExpressionEvaluator(self.constants).transform(tree)
+
+        return ExpressionEvaluator(
+            self.constants
+        ).transform(tree)
 
     def const_decl(self, items):
         name = str(items[0])
         value = items[1]
 
         if name in self.constants:
-            raise ValueError(f"Константа {name} уже объявлена")
+            raise ValueError(
+                f"Константа {name} уже объявлена"
+            )
 
         self.constants[name] = value
         return None
@@ -169,18 +185,29 @@ def parse_config(source):
     )
 
     tree = parser.parse(source)
+
     constants = {}
     builder = ValueBuilder(constants)
     root = None
 
     for statement in tree.children:
-        result = builder.transform(statement)
+        try:
+            result = builder.transform(statement)
+
+        except VisitError as error:
+            original = error
+
+            while isinstance(original, VisitError):
+                original = original.orig_exc
+
+            raise original from error
 
         if result is not None:
             if root is not None:
                 raise ValueError(
                     "Должен быть только один корневой словарь"
                 )
+
             root = result
 
     if not isinstance(root, dict):
@@ -207,11 +234,18 @@ def toml_value(value):
 
     if isinstance(value, (int, float)):
         if isinstance(value, float) and not math.isfinite(value):
-            raise ValueError("Недопустимое число для TOML")
+            raise ValueError(
+                "Недопустимое число для TOML"
+            )
+
         return repr(value)
 
     if isinstance(value, list):
-        values = [toml_value(item) for item in value]
+        values = [
+            toml_value(item)
+            for item in value
+        ]
+
         return "[" + ", ".join(values) + "]"
 
     raise ValueError(
@@ -228,7 +262,10 @@ def to_toml(data):
         if not is_root:
             if lines:
                 lines.append("")
-            lines.append("[" + ".".join(path) + "]")
+
+            lines.append(
+                "[" + ".".join(path) + "]"
+            )
 
         nested = []
 
@@ -241,7 +278,10 @@ def to_toml(data):
                 )
 
         for key, value in nested:
-            emit(value, path + [key])
+            emit(
+                value,
+                path + [key]
+            )
 
     emit(data, [], True)
 
@@ -272,8 +312,16 @@ def main():
             encoding="utf-8"
         )
 
-    except (UnexpectedInput, ValueError, TypeError) as error:
-        print(f"Ошибка: {error}", file=sys.stderr)
+    except (
+        UnexpectedInput,
+        ValueError,
+        TypeError,
+        OSError
+    ) as error:
+        print(
+            f"Ошибка: {error}",
+            file=sys.stderr
+        )
         return 1
 
     return 0
